@@ -1,0 +1,110 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function hasUserDoc() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserRole() {
+      return hasUserDoc()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : null;
+    }
+
+    function currentDoctorId() {
+      return hasUserDoc()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.doctorId
+        : null;
+    }
+
+    function isPatientOwner(patientId) {
+      return signedIn() && (
+        patientId == request.auth.uid ||
+        (
+          hasUserDoc() &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.patientId == patientId
+        ) ||
+        (
+          exists(/databases/$(database)/documents/patients/$(patientId)) &&
+          get(/databases/$(database)/documents/patients/$(patientId)).data.linkedUserUid == request.auth.uid
+        )
+      );
+    }
+
+    function isAssignedDoctor(patientId) {
+      return signedIn() &&
+        hasUserDoc() &&
+        currentUserRole() == "doctor" &&
+        exists(/databases/$(database)/documents/patients/$(patientId)) &&
+        currentDoctorId() != null &&
+        get(/databases/$(database)/documents/patients/$(patientId)).data.doctorId == currentDoctorId();
+    }
+
+    function chatMember(chatId) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/chats/$(chatId)) &&
+        get(/databases/$(database)/documents/chats/$(chatId)).data.members is list &&
+        get(/databases/$(database)/documents/chats/$(chatId)).data.members.hasAny([request.auth.uid]);
+    }
+
+    match /users/{userId} {
+      allow create, read, update: if signedIn() && request.auth.uid == userId;
+      allow delete: if false;
+    }
+
+    match /doctor_ids/{doctorId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn();
+      allow delete: if false;
+    }
+
+    match /patients/{patientId} {
+      allow get: if signedIn() && (
+        isPatientOwner(patientId) ||
+        isAssignedDoctor(patientId) ||
+        !("linkedUserUid" in resource.data) ||
+        resource.data.linkedUserUid == null
+      );
+
+      allow update: if signedIn() && (
+        isPatientOwner(patientId) ||
+        (
+          !("linkedUserUid" in resource.data) ||
+          resource.data.linkedUserUid == null
+        ) &&
+        request.resource.data.linkedUserUid == request.auth.uid
+      );
+
+      allow create, delete: if false;
+      allow list: if false;
+    }
+
+    match /patients/{patientId}/alerts/{alertId} {
+      allow read: if isPatientOwner(patientId) || isAssignedDoctor(patientId);
+      allow create: if isAssignedDoctor(patientId);
+      allow update: if isPatientOwner(patientId) || isAssignedDoctor(patientId);
+      allow delete: if false;
+    }
+
+    match /patients/{patientId}/{subCollection}/{docId} {
+      allow read: if isPatientOwner(patientId) || isAssignedDoctor(patientId);
+      allow write: if isPatientOwner(patientId);
+      allow delete: if false;
+    }
+
+    match /chats/{chatId} {
+      allow read, create, update: if signedIn();
+      allow delete: if false;
+    }
+
+    match /chats/{chatId}/messages/{messageId} {
+      allow read, create: if signedIn();
+      allow update, delete: if false;
+    }
+  }
+}
