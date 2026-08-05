@@ -151,12 +151,6 @@ npm run lint
 - Doctor alerts
 - Arabic mode and theme switching
 
-## Notes
-
-- This project is configured for portrait mobile usage.
-- The Android package name is `com.farah_123456.myFirstApp`.
-- Screenshots are stored in `app-examples/` and referenced with relative paths for GitHub rendering.
-- Firebase credentials and environment-specific secrets should not be committed publicly.
 
 ## License
 
